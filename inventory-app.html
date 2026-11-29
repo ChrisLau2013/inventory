@@ -754,6 +754,7 @@
   .hp .hp-rh{font-weight:700;display:flex;justify-content:space-between;font-size:12px;border-bottom:1.5px solid #111;padding-bottom:2px;margin-bottom:2px}
   .hp .hp-rm{color:#333;margin:0 0 3px}
   .hp .hp-ft{margin-top:10px;padding-top:4px;border-top:1px solid #999;color:#555;font-size:9.5px;display:flex;justify-content:space-between;gap:12px}
+  #historyTotalsCard.hv-b tr.hist-item{display:none}
   .hpc-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
   .hpc{border:1px solid var(--line);border-radius:9px;padding:8px;cursor:pointer;background:var(--panel)}
   .hpc.on{border:2px solid var(--accent);padding:7px;background:var(--chip)}
@@ -1782,6 +1783,7 @@ Status uses each ingredient's own Reorder Level: Short if that running total sti
         <div><button class="btn secondary" id="historyPrintBtn" style="display:none" onclick="openHistoryPrint()">🖨 Print</button></div>
       </div>
     </div>
+    <div class="hpc-row" id="historyViewCards" style="display:none;margin-bottom:10px"></div>
     <div class="card" id="historySummaryCard" style="display:none">
       <div class="kpis kpis5" id="historyKpiBox">
         <div class="kpi"><div class="n" id="historyKpiRuns">0</div><div class="l">Runs Found</div></div>
@@ -1804,6 +1806,7 @@ Status uses each ingredient's own Reorder Level: Short if that running total sti
         <tbody id="historyTotalsByComponent"></tbody></table></div>
       </div>
     </div>
+    <div class="card" id="historyRunsCard" style="display:none"><div id="historyRunsWrap"></div></div>
     <div id="historyResultsList"></div>
     <div class="empty" id="historyResultsEmpty" style="display:none">No results.<div style="margin-top:8px"><button type="button" class="btn secondary" onclick="document.getElementById('historyDateFrom').focus()">Change the dates</button></div></div>
     <div class="pagefoot" id="historyFoot">Last updated – · Figures come from the orders, stock and runs entered in the app and are estimates.</div>
@@ -3059,7 +3062,7 @@ Status uses each ingredient's own Reorder Level: Short if that running total sti
 <!-- Print Production History: choose a format with a preview -->
 <div id="historyPrintDialog" class="no-print" style="display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.45);align-items:center;justify-content:center;padding:16px">
   <div class="card" style="max-width:760px;width:100%;margin:0;max-height:92vh;overflow:auto">
-    <h3 style="margin:0 0 10px">Print Production History<span class="tip" tabindex="0" role="button" aria-label="More information" onclick="tipClick(event, this)" data-tip="Your last choice is remembered. It prints what the last Search found.">!</span></h3>
+    <h3 style="margin:0 0 10px">Print Production History<span class="tip" tabindex="0" role="button" aria-label="More information" onclick="tipClick(event, this)" data-tip="It starts with the format shown on the screen and prints what the last Search found.">!</span></h3>
     <div class="hpc-row" id="historyPrintCards"></div>
     <div class="hp-prev" id="historyPrintPreview"></div>
     <div class="btnrow" style="align-items:center">
@@ -16979,6 +16982,7 @@ function setHistoryMode(mode){
   document.getElementById('historyLineWrap').style.display = mode === 'dough' ? '' : 'none';
   document.getElementById('historyPrintBtn').style.display = 'none';
   HISTORY_LAST = null;
+  historyApplyView();
   historyDoughRender();
   historyLineRender();
   document.getElementById('historySummaryCard').style.display = 'none';
@@ -17246,9 +17250,33 @@ function historyReportHtml(fmt, L){
   }).join('');
   return `<div class="hp">${head}${blocks}${ft}</div>`;
 }
+// What the screen shows: the same three formats as the print window (A summary, B summary and runs, C full detail)
+let HISTORY_VIEW = null;
+function historyView(){ if(!HISTORY_VIEW){ const v = palletLs('historyView', 'B'); HISTORY_VIEW = HISTORY_PRINT_FORMATS.some(f => f[0] === v) ? v : 'B'; } return HISTORY_VIEW; }
+function historyThumbHtml(k){ return `<div class="hpc-th"><i class="h"></i><i class="d"></i>${k === 'A' ? '<i></i><i></i><i class="d"></i><i></i>' : k === 'B' ? '<i></i><i class="d"></i><i></i><i></i><i></i><i></i>' : '<i class="h s"></i><i></i><i></i><i class="h s"></i><i></i><i></i>'}</div>`; }
+function historyRunsTableHtml(){
+  const m = historyReportModel(HISTORY_LAST), isDough = m.isDough, e = escapeHtml;
+  const rows = m.groups.map(g => {
+    const can = g.status === 'Cancelled', has = g.items.some(it => it.planned_cases != null);
+    const c = g.items.reduce((s, it) => s + (parseFloat(it.confirmed_cases) || 0), 0), p = g.items.reduce((s, it) => s + (parseFloat(it.planned_cases) || 0), 0);
+    return `<tr><td>${e(g.date)}</td><td>${e(g.label || '')}</td><td>${e(g.subLabel || g.product || '')}</td><td>${e(g.status || '')}</td><td>${can ? '–' : fmtNum(g.confirmedMixes)} / ${fmtNum(g.plannedMixes)}</td><td>${can ? '–' : fmtNum(c) + ' / ' + (has ? fmtNum(p) : '–')}</td><td>${g.runMin != null ? historyHrs(g.runMin / 60) : '–'}</td><td>${g.packHrs > 0 ? historyHrs(g.packHrs) : '–'}</td></tr>`;
+  }).join('');
+  return `<h3>Runs</h3><div class="tablewrap"><table><thead><tr><th>Date</th><th>${isDough ? 'Line' : 'Location'}</th><th>${isDough ? 'Dough' : 'Sauce Type'}</th><th>Status</th><th>Mixes (confirmed / planned)</th><th>Cases (confirmed / planned)</th><th>${isDough ? 'Dough run time' : 'Cooking time'}</th><th>Packing time</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function historyApplyView(){
+  const has = !!(HISTORY_LAST && HISTORY_LAST.groups.length), v = historyView(), show = (id, on) => { const el = document.getElementById(id); if(el) el.style.display = on ? '' : 'none'; };
+  const box = document.getElementById('historyViewCards');
+  show('historyViewCards', has);
+  if(!has){ show('historyRunsCard', false); return; }
+  box.innerHTML = HISTORY_PRINT_FORMATS.map(([k, label]) => `<div class="hpc${k === v ? ' on' : ''}" onclick="historyViewPick('${k}')">${historyThumbHtml(k)}<b>${label}</b></div>`).join('');
+  show('historyTotalsCard', v !== 'C'); show('historyRunsCard', v === 'B'); show('historyResultsList', v === 'C');
+  document.getElementById('historyTotalsCard').classList.toggle('hv-b', v === 'B');
+  if(v === 'B') document.getElementById('historyRunsWrap').innerHTML = historyRunsTableHtml();
+}
+function historyViewPick(k){ if(!HISTORY_PRINT_FORMATS.some(f => f[0] === k)) return; HISTORY_VIEW = k; palletLsSet('historyView', k); historyApplyView(); }
 function openHistoryPrint(){
   if(!HISTORY_LAST || !HISTORY_LAST.groups.length){ toast('Search first'); return; }
-  const m = historyReportModel(HISTORY_LAST), saved = palletLs('historyPrintFmt', 'B');
+  const m = historyReportModel(HISTORY_LAST), saved = historyView();
   document.getElementById('historyPrintCards').innerHTML = HISTORY_PRINT_FORMATS.map(([k, label]) => `<div class="hpc" data-k="${k}" onclick="historyPrintPick('${k}')"><div class="hpc-th"><i class="h"></i><i class="d"></i>${k === 'A' ? '<i></i><i></i><i class="d"></i><i></i>' : k === 'B' ? '<i></i><i class="d"></i><i></i><i></i><i></i><i></i>' : '<i class="h s"></i><i></i><i></i><i class="h s"></i><i></i><i></i>'}</div><b>${label}</b><span>${m.pages[k] === 1 ? '1 page' : 'about ' + m.pages[k] + ' pages'}</span></div>`).join('');
   document.getElementById('historyPrintDialog').style.display = 'flex';
   historyPrintPick(HISTORY_PRINT_FORMATS.some(f => f[0] === saved) ? saved : 'B');
@@ -17263,7 +17291,6 @@ function historyPrintPick(k){
 function closeHistoryPrint(){ document.getElementById('historyPrintDialog').style.display = 'none'; }
 function printHistoryReport(){
   if(!HISTORY_LAST) return;
-  palletLsSet('historyPrintFmt', HISTORY_PRINT_FMT);
   const html = historyReportHtml(HISTORY_PRINT_FMT, HISTORY_LAST);
   closeHistoryPrint();
   runReportPrint(html);
@@ -17279,6 +17306,7 @@ function renderProdHistoryResults(groups){
     list.innerHTML = '';
     document.getElementById('historyPrintBtn').style.display = 'none';
     empty.style.display = 'block';
+    historyApplyView();
     return;
   }
   empty.style.display = 'none';
@@ -17339,7 +17367,7 @@ function renderProdHistoryResults(groups){
   const totalRow = `<tr style="font-weight:600"><td>Total</td><td>${countableGroups.length}</td><td>${fmtNum(totalConfirmedMixes)} / ${fmtNum(totalPlannedMixes)}</td><td>${fmtNum(totalConfirmed)} / ${fmtNum(totalPlanned)}</td>${showYield ? '<td></td>' : ''}<td>${runKnownGroups.length ? hrsTxt(totalRunMin / 60) : '–'}</td><td>${totalPackHrs > 0 ? hrsTxt(totalPackHrs) : '–'}</td></tr>`;
   const blankCells = showYield ? '<td></td><td></td><td></td>' : '<td></td><td></td>';
   const itemRows = p => Object.entries(p.items || {}).sort((x, y) => y[1].confirmed - x[1].confirmed)
-    .map(([no, r]) => `<tr><td style="padding-left:22px"><span style="color:var(--muted);margin-right:8px">${escapeHtml(no)}</span>${escapeHtml(r.name)}</td><td></td><td></td><td>${fmtNum(r.confirmed)} / ${r.hasPlanned ? fmtNum(r.planned) : '–'}</td>${blankCells}</tr>`).join('');
+    .map(([no, r]) => `<tr class="hist-item"><td style="padding-left:22px"><span style="color:var(--muted);margin-right:8px">${escapeHtml(no)}</span>${escapeHtml(r.name)}</td><td></td><td></td><td>${fmtNum(r.confirmed)} / ${r.hasPlanned ? fmtNum(r.planned) : '–'}</td>${blankCells}</tr>`).join('');
   document.getElementById('historyTotalsByProduct').innerHTML = (Object.entries(byProduct)
     .sort((x, y) => y[1].confirmedCases - x[1].confirmedCases)
     .map(([name, p]) => `<tr style="background:var(--chip)"><td style="font-weight:600">${escapeHtml(name)}</td><td>${p.runs}</td><td>${fmtNum(p.confirmedMixes)} / ${fmtNum(p.plannedMixes)}</td><td>${fmtNum(p.confirmedCases)} / ${p.hasPlanned ? fmtNum(p.plannedCases) : '–'}</td>${showYield ? `<td>${p.inKg > 0 ? fmtYield(p.outKg / p.inKg) : '–'} / ${p.target != null ? fmtYield(p.target) : '–'}</td>` : ''}<td>${p.runKnown ? hrsTxt(p.runMin / 60) : '–'}</td><td>${p.packKnown ? hrsTxt(p.packHrs) : '–'}</td></tr>` + itemRows(p)).join('')) + totalRow;
@@ -17385,6 +17413,7 @@ function renderProdHistoryResults(groups){
     <div class="tablewrap"><table><thead><tr><th>Component</th><th>Planned (pcs)</th><th>Produced (pcs)</th><th>Production Date</th><th>Lot (Julian)</th></tr></thead>
     <tbody>${g.components.map(c => `<tr><td>${escapeHtml(c.sachet_name || '')}</td><td>${c.planned_pcs != null ? fmtNum(c.planned_pcs) : '–'}</td><td style="font-weight:600">${c.confirmed_pcs != null ? fmtNum(c.confirmed_pcs) : '<span style="color:var(--muted);font-weight:400">not confirmed yet</span>'}</td><td>${c.prodDate || '–'}</td><td>${c.julian || '–'}</td></tr>`).join('')}</tbody></table></div>` : ''}
   </div>`).join('');
+  historyApplyView();
 }
 async function renderRunsList(){
   // Items to Pack card: browse/add/edit/delete any date's runs, independent of the New Run form's date
